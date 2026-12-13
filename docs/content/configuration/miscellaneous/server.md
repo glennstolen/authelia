@@ -33,6 +33,7 @@ server:
     key: ''
     certificate: ''
     client_certificates: []
+    client_authentication: 'require'
   headers:
     csp_template: ''
     trusted_proxies:
@@ -164,6 +165,29 @@ The path to the public certificate for TLS connections. Must be in DER base64/PE
 The list of file paths to certificates used for authenticating clients. Those certificates can be root
 or intermediate certificates. If no item is provided mutual TLS is disabled.
 
+#### client_authentication
+
+{{< confkey type="string" default="require" required="no" >}}
+
+The client certificate authentication policy of the TLS listener. The values are:
+
+- `require`: a client certificate signed by one of the configured certificates is required for every connection. This is
+  the default and the previous behavior.
+- `verify_if_given`: a client certificate is not required, but if one is presented it must be signed by one of the
+  configured certificates. This value requires [client_certificates](#client_certificates) to be configured.
+- `request`: a client certificate is requested but is not required and is not verified against the configured
+  certificates. This value does not require [client_certificates](#client_certificates) to be configured.
+
+The `verify_if_given` value rejects any certificate which isn't signed by one of the configured certificates during the
+TLS handshake, which includes the self-signed certificates used by the `self_signed_tls_client_auth` client
+authentication method. Clients using that method in connection mode therefore require the `request` value.
+
+The `verify_if_given` and `request` values are intended for use with the [mtls](../identity-providers/openid-connect/provider.md#mtls)
+option of the OpenID Connect 1.0 Provider when no [implementation](../identity-providers/openid-connect/provider.md#implementation)
+is configured, i.e. when Authelia reads the client certificate from its own TLS listener. With `require` the certificate
+on the connection is normally that of the proxy and not the client's, so the OpenID Connect 1.0 Provider refuses that
+combination.
+
 ### headers
 
 The headers section allows you to configure some of the header behavior of Authelia.
@@ -241,6 +265,35 @@ Header Prefixes:
 - `X-Forwarded-`
 - `X-Real-`
 - `X-Original-`
+
+The following client certificate headers are always removed from every request whose peer is not a trusted proxy,
+regardless of whether this option is enabled and regardless of the OpenID Connect 1.0 Provider
+[mtls](../identity-providers/openid-connect/provider.md#mtls) settings, as a client certificate header sent by anyone
+other than the TLS terminating proxy is a forged credential:
+
+- `Client-Cert`
+- `Client-Cert-Chain`
+- `SSL-Client-Cert`
+- `SSL-Client-Verify`
+- `SSL-Client-Subject-DN`
+- `SSL-Client-Issuer-DN`
+- `X-Forwarded-Client-Cert`
+- `X-Forwarded-Tls-Client-Cert`
+- `X-Forwarded-Tls-Client-Cert-Info`
+- `X-Client-Cert-Chain`
+
+The only exception is the leaf and chain headers read by the configured Mutual-TLS
+[implementation](../identity-providers/openid-connect/provider.md#implementation), which are retained byte for byte on
+requests from a trusted proxy. The other headers sent by that proxy which Authelia never reads, and the headers of every
+other implementation, are removed even from a trusted proxy. When this option is disabled, or no implementation is
+configured, none of them are retained. A Mutual-TLS implementation requires this option to be enabled with at least one
+of the [networks](#networks) configured (unless Authelia listens on a unix socket), and only the addresses of the proxy
+should be listed, not shared subnets.
+
+As the retained headers are kept on every request from a trusted proxy, the proxy must overwrite or remove them on every
+route, frontend, or site which can reach Authelia, including the authz subrequest, and not only on the dedicated
+Mutual-TLS host. See the [proxy integration guides](../../integration/proxies/introduction.md) for the directive used by
+each proxy.
 
 The query arguments used to determine the portal URL are also removed from these requests, but only on the
 [authz endpoints](#authz) which use them:

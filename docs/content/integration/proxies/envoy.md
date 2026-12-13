@@ -343,6 +343,60 @@ Authelia supports some of the [Envoy] based Kubernetes Ingresses such as [Envoy 
 and [Istio](../kubernetes/envoy/istio.md). To see the full list see the
 [Kubernetes Integration Guide](../kubernetes/envoy/introduction.md).
 
+## Mutual TLS
+
+The OpenID Connect 1.0 Provider [mtls](../../configuration/identity-providers/openid-connect/provider.md#mtls) options
+allow clients to authenticate with a TLS client certificate and to receive certificate-bound Access Tokens. When Envoy
+terminates TLS it must forward the client certificate to Authelia in a header, and the
+[implementation](../../configuration/identity-providers/openid-connect/provider.md#implementation) option must be set to
+`envoy`.
+
+The `envoy` implementation reads the `X-Forwarded-Client-Cert` header. Envoy proxies which use the contrib `client_cert` filter, or any other proxy which emits both RFC 9440 fields, should use the `rfc9440` implementation instead which reads the `Client-Cert` and `Client-Cert-Chain` headers; the filter removes incoming copies on every connection.
+
+Authelia only trusts the certificate header when the TCP peer is a trusted proxy, which means the address of Envoy
+must be listed in the [trusted_proxies](../../configuration/miscellaneous/server.md#trusted_proxies)
+[networks](../../configuration/miscellaneous/server.md#networks) option and only the proxy address should be listed,
+not a shared subnet. Authelia removes the certificate headers from every request which doesn't come from a trusted proxy,
+but it can't check that the proxy overwrote the header a client supplied. In Envoy only `SANITIZE_SET` is safe on the Mutual-TLS listener. `FORWARD_ONLY`, `APPEND_FORWARD`, and `ALWAYS_FORWARD_ONLY` keep what the client sent.
+
+The certificate headers must be overwritten or removed on every listener which can reach Authelia, including the authz
+subrequest, and not only on the dedicated Mutual-TLS host. A request sent to any other host still arrives from the trusted
+proxy, so Authelia keeps any certificate header it carries and a client could present the public certificate of another
+client without its private key. In Envoy every other `HttpConnectionManager` which routes to Authelia must
+leave `forward_client_cert_details` unset, which defaults to `SANITIZE` and removes the header, or set it to `SANITIZE`
+or `SANITIZE_SET`. The header is removed before the `ext_authz` filter runs, so the authz request never carries a
+forged value either.
+
+It is recommended to use a dedicated hostname for the Mutual-TLS endpoints, configured via the
+[endpoint_aliases](../../configuration/identity-providers/openid-connect/provider.md#endpoint_aliases) option, and to
+request the client certificate only for that hostname so browsers are never asked for a certificate.
+
+```yaml {title="configuration.yml"}
+identity_providers:
+  oidc:
+    mtls:
+      enabled: true
+      implementation: 'envoy'
+server:
+  headers:
+    trusted_proxies:
+      enable: true
+      networks:
+        - '10.0.0.5/32'
+```
+
+```yaml
+# DownstreamTlsContext
+common_tls_context:
+  validation_context:
+    trust_chain_verification: ACCEPT_UNTRUSTED
+# HttpConnectionManager
+forward_client_cert_details: SANITIZE_SET
+set_current_client_cert_details:
+  cert: true
+  chain: true
+```
+
 ## See Also
 
 - [Envoy External Authorization Documentation](https://www.envoyproxy.io/docs/envoy/latest/api-v3/extensions/filters/http/ext_authz/v3/ext_authz.proto.html#extensions-filters-http-ext-authz-v3-extauthz)

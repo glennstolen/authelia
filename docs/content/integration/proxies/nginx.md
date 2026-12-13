@@ -428,6 +428,7 @@ proxy_set_header X-Forwarded-URI $request_uri;
 proxy_set_header X-Forwarded-Ssl on;
 proxy_set_header X-Forwarded-For $remote_addr;
 proxy_set_header X-Real-IP $remote_addr;
+proxy_set_header SSL-Client-Cert $ssl_client_escaped_cert;
 
 ## Basic Proxy Configuration
 client_body_buffer_size 128k;
@@ -469,6 +470,7 @@ proxy_set_header X-Forwarded-Host $host$is_request_port$request_port;
 proxy_set_header X-Forwarded-URI $request_uri;
 proxy_set_header X-Forwarded-Ssl on;
 proxy_set_header X-Forwarded-For $remote_addr;
+proxy_set_header SSL-Client-Cert $ssl_client_escaped_cert;
 ```
 
 #### websocket.conf
@@ -501,6 +503,7 @@ location /internal/authelia/authz {
     proxy_set_header X-Original-Method $request_method;
     proxy_set_header X-Original-URL $scheme://$host$is_request_port$request_port$request_uri;
     proxy_set_header X-Forwarded-For $remote_addr;
+    proxy_set_header SSL-Client-Cert $ssl_client_escaped_cert;
     proxy_set_header Content-Length "";
     proxy_set_header Connection "";
 
@@ -698,6 +701,7 @@ location /internal/authelia/authz/basic {
     proxy_set_header X-Forwarded-Host $host$is_request_port$request_port;
     proxy_set_header X-Forwarded-URI $request_uri;
     proxy_set_header X-Forwarded-For $remote_addr;
+    proxy_set_header SSL-Client-Cert $ssl_client_escaped_cert;
     proxy_set_header Content-Length "";
     proxy_set_header Connection "";
 
@@ -920,6 +924,60 @@ with the Authelia logs, indicates the cause:
 
 Authelia supports some of the [NGINX] based Kubernetes Ingress. See the
 [Kubernetes Integration Guide](../kubernetes/nginx-ingress.md) for more information.
+
+## Mutual TLS
+
+The OpenID Connect 1.0 Provider [mtls](../../configuration/identity-providers/openid-connect/provider.md#mtls) options
+allow clients to authenticate with a TLS client certificate and to receive certificate-bound Access Tokens. When NGINX
+terminates TLS it must forward the client certificate to Authelia in a header, and the
+[implementation](../../configuration/identity-providers/openid-connect/provider.md#implementation) option must be set to
+`nginx`.
+
+The `nginx` implementation reads the `SSL-Client-Cert` header, which contains the URL-encoded PEM certificate. NGINX forwards only the leaf certificate, so the [intermediates](../../configuration/identity-providers/openid-connect/provider.md#intermediates) option is required for the `tls_client_auth` method. ingress-nginx sends this header when the `auth-tls-pass-certificate-to-upstream` annotation is `"true"`.
+
+Authelia only trusts the certificate header when the TCP peer is a trusted proxy, which means the address of NGINX
+must be listed in the [trusted_proxies](../../configuration/miscellaneous/server.md#trusted_proxies)
+[networks](../../configuration/miscellaneous/server.md#networks) option and only the proxy address should be listed,
+not a shared subnet. Authelia removes the certificate headers from every request which doesn't come from a trusted proxy,
+but it can't check that the proxy overwrote the header a client supplied. In NGINX `proxy_set_header` replaces any value supplied by the client, and an empty value removes the header, so it must be set on every proxied request.
+
+The certificate headers must be overwritten or removed on every `server` and `location` block which can reach Authelia, including the authz
+subrequest, and not only on the dedicated Mutual-TLS host. A request sent to any other host still arrives from the trusted
+proxy, so Authelia keeps any certificate header it carries and a client could present the public certificate of another
+client without its private key. The `proxy_set_header` directives of the `http` or
+`server` level are not inherited by a `location` block which sets any `proxy_set_header` directive of its own, which
+includes the `location` blocks of the [authelia-location.conf](#authelia-locationconf) snippets, so the directive must
+be present in each of them. The [proxy.conf](#proxyconf), [authelia-location.conf](#authelia-locationconf), and
+[authelia-location-basic.conf](#authelia-location-basicconf) snippets include
+`proxy_set_header SSL-Client-Cert $ssl_client_escaped_cert;` for this reason. The variable is empty, which removes the
+header, on any `server` block which doesn't request a client certificate.
+
+It is recommended to use a dedicated hostname for the Mutual-TLS endpoints, configured via the
+[endpoint_aliases](../../configuration/identity-providers/openid-connect/provider.md#endpoint_aliases) option, and to
+request the client certificate only for that hostname so browsers are never asked for a certificate.
+
+```yaml {title="configuration.yml"}
+identity_providers:
+  oidc:
+    mtls:
+      enabled: true
+      implementation: 'nginx'
+server:
+  headers:
+    trusted_proxies:
+      enable: true
+      networks:
+        - '10.0.0.5/32'
+```
+
+The `server` block of the Mutual-TLS host requests the client certificate. The [proxy.conf](#proxyconf) snippet already
+sets the header, so the `proxy_set_header` directive below is only required in a `location` block which doesn't include
+that snippet. Setting it in addition to the snippet in the same block sends the header twice, which Authelia rejects.
+
+```nginx
+ssl_verify_client optional_no_ca;
+proxy_set_header SSL-Client-Cert $ssl_client_escaped_cert;
+```
 
 ## See Also
 

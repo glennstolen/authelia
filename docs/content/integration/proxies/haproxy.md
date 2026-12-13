@@ -370,6 +370,66 @@ backend be_heimdall
     server heimdall heimdall:443 ssl verify none
 ```
 
+## Mutual TLS
+
+The OpenID Connect 1.0 Provider [mtls](../../configuration/identity-providers/openid-connect/provider.md#mtls) options
+allow clients to authenticate with a TLS client certificate and to receive certificate-bound Access Tokens. When HAProxy
+terminates TLS it must forward the client certificate to Authelia in a header, and the
+[implementation](../../configuration/identity-providers/openid-connect/provider.md#implementation) option must be set to
+`haproxy`.
+
+The `haproxy` implementation reads the `Client-Cert` header (an RFC 9440 byte sequence) and the `X-Client-Cert-Chain` header (base64 of the concatenated DER chain).
+
+Authelia only trusts the certificate header when the TCP peer is a trusted proxy, which means the address of HAProxy
+must be listed in the [trusted_proxies](../../configuration/miscellaneous/server.md#trusted_proxies)
+[networks](../../configuration/miscellaneous/server.md#networks) option and only the proxy address should be listed,
+not a shared subnet. Authelia removes the certificate headers from every request which doesn't come from a trusted proxy,
+but it can't check that the proxy overwrote the header a client supplied. In HAProxy the headers must first be deleted with `del-header` and then set conditionally with `set-header`, so a client supplied value never survives.
+
+The certificate headers must be overwritten or removed on every frontend which can reach Authelia, including the authz
+subrequest, and not only on the dedicated Mutual-TLS host. A request sent to any other host still arrives from the trusted
+proxy, so Authelia keeps any certificate header it carries and a client could present the public certificate of another
+client without its private key. In HAProxy delete both headers with `del-header` at the top of every frontend
+which routes to Authelia, before the `lua.auth-intercept` rule which performs the auth request, as the auth request
+copies the headers of the original request.
+
+It is recommended to use a dedicated hostname for the Mutual-TLS endpoints, configured via the
+[endpoint_aliases](../../configuration/identity-providers/openid-connect/provider.md#endpoint_aliases) option, and to
+request the client certificate only for that hostname so browsers are never asked for a certificate.
+
+```yaml {title="configuration.yml"}
+identity_providers:
+  oidc:
+    mtls:
+      enabled: true
+      implementation: 'haproxy'
+server:
+  headers:
+    trusted_proxies:
+      enable: true
+      networks:
+        - '10.0.0.5/32'
+```
+
+The following removes the headers on a frontend which doesn't request a client certificate:
+
+```haproxy
+frontend fe_http
+    bind :443 ssl crt site.pem
+    http-request del-header Client-Cert
+    http-request del-header X-Client-Cert-Chain
+```
+
+The following sets the headers on the frontend for the Mutual-TLS host:
+
+```haproxy
+bind :443 ssl crt site.pem verify optional ca-verify-file dummy-ca.pem no-ca-names crt-ignore-err all ca-ignore-err all
+http-request del-header Client-Cert
+http-request del-header X-Client-Cert-Chain
+http-request set-header Client-Cert ":%[ssl_c_der,base64]:" if { ssl_c_used }
+http-request set-header X-Client-Cert-Chain "%[ssl_c_chain_der,base64]" if { ssl_c_used }
+```
+
 ## See Also
 
 - [HAProxy Auth Request lua plugin Documentation](https://github.com/TimWolla/haproxy-auth-request)

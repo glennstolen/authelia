@@ -184,6 +184,16 @@ identity_providers:
         - 'PS512'
         - 'Ed25519'
         - 'EdDSA'
+    mtls:
+      enabled: false
+      enforced: false
+      strict_refresh_token_binding: false
+      implementation: ''
+      trust_anchors: ''
+      intermediates: ''
+      endpoint_aliases:
+        - issuer: 'https://{{< sitevar name="subdomain-authelia" nojs="auth" >}}.{{< sitevar name="domain" nojs="example.com" >}}'
+          url: 'https://mtls.{{< sitevar name="domain" nojs="example.com" >}}'
     cors:
       endpoints:
         - 'token'
@@ -1483,6 +1493,172 @@ The following values are permitted: `RS256`, `RS384`, `RS512`, `ES256`, `ES384`,
 Deployments which must comply with [FAPI 2.0 Security Profile](https://openid.net/specs/fapi-security-profile-2_0-final.html)
 should restrict this to `PS256`, `ES256`, and `Ed25519` (or its deprecated `EdDSA` identifier), as that profile does
 not permit any other algorithms.
+
+### mtls
+
+Configures the [RFC8705](https://datatracker.ietf.org/doc/html/rfc8705) Mutual-TLS characteristics of this issuer,
+which are Mutual-TLS client authentication (the `tls_client_auth` and `self_signed_tls_client_auth` client
+authentication methods) and certificate-bound Access Tokens.
+
+{{< callout context="danger" title="Security Notice" icon="outline/alert-octagon" >}}
+Authelia can only verify that a client holds the private key of a certificate when the TLS handshake with that client is
+performed by Authelia itself. When a reverse proxy terminates TLS the proxy performs the handshake and forwards the
+certificate in HTTP headers, and certificates are public so a certificate header sent by anyone other than that proxy is
+a forged credential.
+
+Authelia therefore always removes the certificate headers described in the
+[server trusted_proxies](../../miscellaneous/server.md#trusted_proxies) documentation from every request whose TCP peer
+is not a trusted proxy, regardless of the options in this section. Only the headers of the configured
+[implementation](#implementation) are retained, and only from a trusted proxy. Authelia can't check that the proxy
+overwrote a certificate header supplied by the client, so every proxy between the client and Authelia must overwrite or
+remove the headers on every request, including requests with no client certificate. This applies to every route,
+frontend, or site of the proxy which can reach Authelia, including the authz subrequest, and not only to the dedicated
+Mutual-TLS host: a request sent to any other host still arrives from the trusted proxy, so a forged header which the
+proxy forwards unchanged is accepted as the client's certificate. See the
+[proxy integration guides](../../../integration/proxies/introduction.md) for the configuration of each proxy. Any host
+inside a trusted network is able to present any client's public certificate, so only list the addresses of proxies and
+not shared subnets.
+{{< /callout >}}
+
+There are two modes of operation:
+
+1. Proxy mode: a TLS terminating reverse proxy requests the client certificate and forwards it to Authelia in a header.
+   This mode is selected by configuring the [implementation](#implementation) option and requires the
+   [trusted_proxies](../../miscellaneous/server.md#trusted_proxies) option to be enabled with at least one network (unless
+   Authelia listens on a unix socket).
+2. Connection mode: the [implementation](#implementation) option is empty and Authelia reads the certificate from its
+   own TLS listener. This requires Authelia to [serve TLS](../../miscellaneous/server.md#tls) with the
+   [client_authentication](../../miscellaneous/server.md#client_authentication) option set to `verify_if_given` or
+   `request`. With the default `require` value the certificate on the connection is normally that of the proxy and not
+   that of the client, so this is refused.
+
+Certificate-bound Access Tokens presented to the [authz endpoints](../../miscellaneous/server-endpoints-authz.md#schemes)
+are checked against the certificate forwarded by the proxy. In connection mode they are always rejected at these
+endpoints as the connection is the proxy's.
+
+The `trust_anchors` and `intermediates` options are used to validate forwarded certificate chains for the
+`tls_client_auth` method. The `self_signed_tls_client_auth` method instead uses the keys of the client's
+[jwks](clients.md#jwks) or [jwks_uri](clients.md#jwks_uri) which have a `certificate_chain` (the `x5c` parameter) and
+matches the certificate presented against the first certificate of that chain.
+
+#### enabled
+
+{{< confkey type="boolean" default="false" required="no" >}}
+
+Enables Mutual-TLS functionality.
+
+#### enforced
+
+{{< confkey type="boolean" default="false" required="no" >}}
+
+Enforces certificate-bound Access Tokens for all clients.
+
+This option can't be enabled at the same time as the `enforced` option of [dpop](#dpop) as a request can only satisfy one
+of them.
+
+#### strict_refresh_token_binding
+
+{{< confkey type="boolean" default="false" required="no" >}}
+
+Requires the certificate-bound Refresh Tokens of confidential clients to only be redeemed with the certificate they are
+bound to.
+
+When this option is disabled the grant of a confidential client is re-bound to the certificate presented with the
+refresh request, which permits the client to rotate its certificate. When enabled a Refresh Token which was stolen
+alongside the client credentials can't be redeemed without the original certificate.
+
+A grant which was bound to a certificate while this functionality was enabled can't be redeemed after it is
+disabled; the client must perform a new authorization.
+
+#### implementation
+
+{{< confkey type="string" required="no" >}}
+
+The TLS terminating proxy implementation which forwards the client certificate in headers. When empty Authelia is in
+connection mode, see above. The header names are determined by the implementation and can't be configured. Valid values
+are `rfc9440`, `nginx`, `envoy`, `caddy`, `traefik`, and `haproxy`.
+
+|   Value   |          Leaf Header          |     Chain Header      |                         Sent but never read                          |
+| :-------: | :---------------------------: | :-------------------: | :------------------------------------------------------------------: |
+| `rfc9440` |         `Client-Cert`         |  `Client-Cert-Chain`  |                                 N/A                                  |
+|  `nginx`  |       `SSL-Client-Cert`       |          N/A          | `SSL-Client-Verify`, `SSL-Client-Subject-DN`, `SSL-Client-Issuer-DN` |
+|  `envoy`  |   `X-Forwarded-Client-Cert`   |          N/A          |                                 N/A                                  |
+|  `caddy`  |         `Client-Cert`         |          N/A          |                                 N/A                                  |
+| `traefik` | `X-Forwarded-Tls-Client-Cert` |          N/A          |                  `X-Forwarded-Tls-Client-Cert-Info`                  |
+| `haproxy` |         `Client-Cert`         | `X-Client-Cert-Chain` |                                 N/A                                  |
+
+The `rfc9440` value suits any proxy which emits both [RFC9440](https://datatracker.ietf.org/doc/html/rfc9440) fields,
+such as Envoy with its contrib `client_cert` filter. Every header in this table is removed from requests which don't
+come from a trusted proxy and from every request when this option is empty. Only the leaf and chain headers of the
+configured value are retained from a trusted proxy, i.e. the headers which are sent but never read are always removed.
+
+This option requires [trusted_proxies](../../miscellaneous/server.md#trusted_proxies) to be enabled with at least one
+network configured, unless Authelia listens on a unix socket.
+
+#### trust_anchors
+
+{{< confkey type="string" required="situational" >}}
+
+The PEM encoded certificates which are trusted to issue client certificates for the `tls_client_auth` method of
+forwarded certificates. Without this option the `tls_client_auth` method is unavailable for forwarded certificates and
+any client configured to use it will fail validation, while the `self_signed_tls_client_auth` method and certificate
+binding continue to function. In connection mode the method is also available when Authelia's TLS listener is configured
+with `verify_if_given` and [client_certificates](../../miscellaneous/server.md#client_certificates).
+
+```yaml {title="configuration.yml"}
+identity_providers:
+  oidc:
+    mtls:
+      trust_anchors: |
+        -----BEGIN CERTIFICATE-----
+        MIIC...
+        -----END CERTIFICATE-----
+```
+
+#### intermediates
+
+{{< confkey type="string" required="situational" >}}
+
+The PEM encoded intermediate certificates used to build the chain of a client certificate for the `tls_client_auth`
+method. These are required when using the `nginx` or `caddy` [implementation](#implementation) as these proxies forward
+only the leaf certificate. Chains forwarded by the proxy are treated as unverified hints, only the
+[trust_anchors](#trust_anchors) are trusted.
+
+#### endpoint_aliases
+
+{{< confkey type="list(object)" required="no" >}}
+
+A list of Mutual-TLS endpoint aliases which are advertised in the `mtls_endpoint_aliases` discovery metadata value. It is
+strongly recommended to use a dedicated hostname for the Mutual-TLS endpoints and to configure the proxy to request a
+client certificate only for that hostname (proxies choose the client certificate policy by SNI), so that browsers are
+never asked to present a certificate.
+
+The alias host resolves to its configured issuer and serves the whole [OpenID Connect 1.0] surface, including the
+authorization and consent endpoints. An alias host which is outside every session cookie domain has no session, which
+means it can't be used for any flow which requires the user to be authenticated.
+
+A request arriving on an alias host is treated as a request for the issuer, i.e. the `iss` claim and the audience of a
+client assertion must match the issuer and not the alias.
+
+##### issuer
+
+{{< confkey type="string" required="yes" >}}
+
+The `authelia_url` of a [session cookie](../../session/introduction.md#authelia_url) which is the issuer the alias
+applies to. It must be an absolute URL with the `https` scheme.
+
+##### url
+
+{{< confkey type="string" required="yes" >}}
+
+The base URL of the alias. It must be an absolute URL with the `https` scheme, must have no path, must be unique, and
+must not have the same host as the `authelia_url` of any session cookie.
+
+A request is only treated as an alias request when its host matches the host of this URL exactly, including any port.
+Default ports are not normalized, so a URL of `https://mtls.example.com` doesn't match a request whose host is
+`mtls.example.com:443`, and a URL of `https://mtls.example.com:443` doesn't match a request whose host is
+`mtls.example.com`. The host compared is the one the proxy forwards, so configure the URL with the host and port exactly
+as the proxy sends them.
 
 ### cors
 

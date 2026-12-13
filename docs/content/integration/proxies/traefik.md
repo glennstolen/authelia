@@ -579,6 +579,89 @@ traefik.http.middlewares.authelia.forwardAuth.maxResponseBodySize: '8192'
 traefik.http.middlewares.authelia.forwardAuth.authResponseHeaders: 'Remote-User,Remote-Groups,Remote-Email,Remote-Name'
 ```
 
+## Mutual TLS
+
+The OpenID Connect 1.0 Provider [mtls](../../configuration/identity-providers/openid-connect/provider.md#mtls) options
+allow clients to authenticate with a TLS client certificate and to receive certificate-bound Access Tokens. When Traefik
+terminates TLS it must forward the client certificate to Authelia in a header, and the
+[implementation](../../configuration/identity-providers/openid-connect/provider.md#implementation) option must be set to
+`traefik`.
+
+The `traefik` implementation reads the `X-Forwarded-Tls-Client-Cert` header. The `X-Forwarded-Tls-Client-Cert-Info` header Traefik also sends is never read and is removed.
+
+Authelia only trusts the certificate header when the TCP peer is a trusted proxy, which means the address of Traefik
+must be listed in the [trusted_proxies](../../configuration/miscellaneous/server.md#trusted_proxies)
+[networks](../../configuration/miscellaneous/server.md#networks) option and only the proxy address should be listed,
+not a shared subnet. Authelia removes the certificate headers from every request which doesn't come from a trusted proxy,
+but it can't check that the proxy overwrote the header a client supplied. Traefik only overwrites the header when a certificate is presented, so use `RequireAnyClientCert` on the Mutual-TLS host and never trust forwarded headers on client facing entry points.
+
+The certificate headers must be overwritten or removed on every router which can reach Authelia, including the authz
+subrequest, and not only on the dedicated Mutual-TLS host. A request sent to any other host still arrives from the trusted
+proxy, so Authelia keeps any certificate header it carries and a client could present the public certificate of another
+client without its private key. Traefik removes the `X-Forwarded-Tls-Client-Cert` and
+`X-Forwarded-Tls-Client-Cert-Info` headers on every router, including the forwardAuth request, when the request doesn't
+come from an address in the `forwardedHeaders.trustedIPs` option of the entry point. If the entry point has the
+`forwardedHeaders.insecure` option enabled, or trusts the addresses of clients, add a `headers` middleware which removes
+the header to every router which reaches Authelia and isn't the Mutual-TLS router, and place it before the forwardAuth
+middleware on the routers which use it.
+
+It is recommended to use a dedicated hostname for the Mutual-TLS endpoints, configured via the
+[endpoint_aliases](../../configuration/identity-providers/openid-connect/provider.md#endpoint_aliases) option, and to
+request the client certificate only for that hostname so browsers are never asked for a certificate.
+
+```yaml {title="configuration.yml"}
+identity_providers:
+  oidc:
+    mtls:
+      enabled: true
+      implementation: 'traefik'
+server:
+  headers:
+    trusted_proxies:
+      enable: true
+      networks:
+        - '10.0.0.5/32'
+```
+
+The following configures the Mutual-TLS router with the `passTLSClientCert` middleware and the `mtls` TLS option, and a
+middleware which removes the header for the other routers:
+
+```yaml
+tls:
+  options:
+    mtls:
+      clientAuth:
+        clientAuthType: RequireAnyClientCert
+http:
+  middlewares:
+    clientcert:
+      passTLSClientCert:
+        pem: true
+    remove-clientcert:
+      headers:
+        customRequestHeaders:
+          X-Forwarded-Tls-Client-Cert: ''
+          X-Forwarded-Tls-Client-Cert-Info: ''
+  routers:
+    authelia-mtls:
+      rule: 'Host(`mtls.example.com`)'
+      entryPoints:
+        - 'websecure'
+      service: 'authelia'
+      middlewares:
+        - 'clientcert'
+      tls:
+        options: 'mtls'
+    authelia:
+      rule: 'Host(`auth.example.com`)'
+      entryPoints:
+        - 'websecure'
+      service: 'authelia'
+      middlewares:
+        - 'remove-clientcert'
+      tls: {}
+```
+
 ## See Also
 
 - [Traefik ForwardAuth Documentation](https://doc.traefik.io/traefik/middlewares/http/forwardauth/)

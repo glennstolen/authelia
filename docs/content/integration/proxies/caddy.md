@@ -295,6 +295,84 @@ nextcloud.{{</* sitevar name="domain" nojs="example.com" */>}} {
 
 {{< /details >}}
 
+## Mutual TLS
+
+The OpenID Connect 1.0 Provider [mtls](../../configuration/identity-providers/openid-connect/provider.md#mtls) options
+allow clients to authenticate with a TLS client certificate and to receive certificate-bound Access Tokens. When Caddy
+terminates TLS it must forward the client certificate to Authelia in a header, and the
+[implementation](../../configuration/identity-providers/openid-connect/provider.md#implementation) option must be set to
+`caddy`.
+
+The `caddy` implementation reads the `Client-Cert` header (an RFC 9440 byte sequence). Caddy forwards only the leaf certificate, so the [intermediates](../../configuration/identity-providers/openid-connect/provider.md#intermediates) option is required for the `tls_client_auth` method.
+
+Authelia only trusts the certificate header when the TCP peer is a trusted proxy, which means the address of Caddy
+must be listed in the [trusted_proxies](../../configuration/miscellaneous/server.md#trusted_proxies)
+[networks](../../configuration/miscellaneous/server.md#networks) option and only the proxy address should be listed,
+not a shared subnet. Authelia removes the certificate headers from every request which doesn't come from a trusted proxy,
+but it can't check that the proxy overwrote the header a client supplied. In Caddy `header_up` sets the header on every request. When there is no client certificate the value is `::` from v2.11.9, which Authelia treats as no certificate.
+
+The certificate headers must be overwritten or removed on every site which can reach Authelia, including the authz
+subrequest, and not only on the dedicated Mutual-TLS host. A request sent to any other host still arrives from the trusted
+proxy, so Authelia keeps any certificate header it carries and a client could present the public certificate of another
+client without its private key. In Caddy add `header_up -Client-Cert` to every `reverse_proxy` and `forward_auth`
+directive which targets Authelia on every other site. A site level `request_header -Client-Cert` isn't sufficient on its
+own, as the default directive order runs `forward_auth` before `request_header`, so the auth request would still carry
+the header unless both are placed in a `route` block in that order.
+
+It is recommended to use a dedicated hostname for the Mutual-TLS endpoints, configured via the
+[endpoint_aliases](../../configuration/identity-providers/openid-connect/provider.md#endpoint_aliases) option, and to
+request the client certificate only for that hostname so browsers are never asked for a certificate.
+
+```yaml {title="configuration.yml"}
+identity_providers:
+  oidc:
+    mtls:
+      enabled: true
+      implementation: 'caddy'
+server:
+  headers:
+    trusted_proxies:
+      enable: true
+      networks:
+        - '10.0.0.5/32'
+```
+
+The following sets the header on the site for the Mutual-TLS host:
+
+```caddyfile
+tls {
+    client_auth {
+        mode request
+    }
+}
+reverse_proxy authelia:9091 {
+    header_up Client-Cert ":{http.request.tls.client.certificate_der_base64}:"
+}
+```
+
+The following removes the header on every other site:
+
+```caddyfile
+(remove-client-certificate) {
+    header_up -Client-Cert
+}
+
+auth.example.com {
+    reverse_proxy authelia:9091 {
+        import remove-client-certificate
+    }
+}
+
+app.example.com {
+    forward_auth authelia:9091 {
+        uri /api/authz/forward-auth
+        copy_headers Remote-User Remote-Groups Remote-Name Remote-Email
+        import remove-client-certificate
+    }
+    reverse_proxy app:80
+}
+```
+
 ## See Also
 
 - [Caddy General Documentation](https://caddyserver.com/docs/)
