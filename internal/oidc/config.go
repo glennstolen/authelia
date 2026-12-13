@@ -1171,11 +1171,21 @@ func (c *Config) GetAllowedJWTAssertionAudiences(ctx context.Context) (audiences
 		return nil
 	}
 
-	return []string{
+	audiences = []string{
 		issuer.String(),
 		issuer.JoinPath(EndpointPathToken).String(),
 		issuer.JoinPath(EndpointPathPushedAuthorizationRequest).String(),
 	}
+
+	aliases := c.getMutualTLSAliases(issuer.String())
+
+	for _, alias := range []string{aliases.Token, aliases.PushedAuthorizationRequest} {
+		if alias != "" {
+			audiences = append(audiences, alias)
+		}
+	}
+
+	return audiences
 }
 
 // GetRFC8628UserVerificationURL returns the RFC8628 user verification URL.

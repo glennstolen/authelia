@@ -166,3 +166,64 @@ func TestOpenIDConnectProviderMutualTLSAuthMethods(t *testing.T) {
 		})
 	}
 }
+
+func TestConfigGetAllowedJWTAssertionAudiencesMutualTLSAliases(t *testing.T) {
+	aliases := []schema.IdentityProvidersOpenIDConnectMTLSEndpointAlias{
+		{
+			Issuer: &url.URL{Scheme: "https", Host: "login.example.com"},
+			URL:    &url.URL{Scheme: "https", Host: "mtls.example.com"},
+		},
+	}
+
+	testCases := []struct {
+		Name     string
+		Enabled  bool
+		Issuer   *url.URL
+		Expected []string
+	}{
+		{
+			"ShouldIncludeAliasesForAliasedIssuer",
+			true,
+			&url.URL{Scheme: "https", Host: "login.example.com"},
+			[]string{
+				"https://login.example.com",
+				"https://login.example.com/api/oidc/token",
+				"https://login.example.com/api/oidc/pushed-authorization-request",
+				"https://mtls.example.com/api/oidc/token",
+				"https://mtls.example.com/api/oidc/pushed-authorization-request",
+			},
+		},
+		{
+			"ShouldNotIncludeAliasesForOtherIssuer",
+			true,
+			&url.URL{Scheme: "https", Host: "other.example.com"},
+			[]string{
+				"https://other.example.com",
+				"https://other.example.com/api/oidc/token",
+				"https://other.example.com/api/oidc/pushed-authorization-request",
+			},
+		},
+		{
+			"ShouldNotIncludeAliasesWhenDisabled",
+			false,
+			&url.URL{Scheme: "https", Host: "login.example.com"},
+			[]string{
+				"https://login.example.com",
+				"https://login.example.com/api/oidc/token",
+				"https://login.example.com/api/oidc/pushed-authorization-request",
+			},
+		},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.Name, func(t *testing.T) {
+			config := oidc.NewConfig(&schema.IdentityProvidersOpenIDConnect{
+				MTLS: schema.IdentityProvidersOpenIDConnectMTLS{Enabled: tc.Enabled, EndpointAliases: aliases},
+			}, nil, nil)
+
+			ctx := &TestContext{Context: context.Background(), MockIssuerURL: tc.Issuer}
+
+			assert.Equal(t, tc.Expected, config.GetAllowedJWTAssertionAudiences(ctx))
+		})
+	}
+}
