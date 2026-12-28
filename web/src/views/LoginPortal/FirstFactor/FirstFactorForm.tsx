@@ -6,7 +6,6 @@ import { KeyboardEvent, useCallback, useEffect, useMemo, useRef, useState } from
 
 import { BroadcastChannel } from "broadcast-channel";
 import { useTranslation } from "react-i18next";
-import { useNavigate } from "react-router";
 
 import { Alert, AlertTitle } from "@components/UI/Alert";
 import { Button } from "@components/UI/Button";
@@ -22,6 +21,7 @@ import { useFlow } from "@hooks/Flow";
 import { useUserCode } from "@hooks/OpenIDConnect";
 import { usePasswordVisibility } from "@hooks/PasswordVisibility";
 import { useQueryParam } from "@hooks/QueryParam";
+import { useRouterNavigate } from "@hooks/RouterNavigate";
 import LoginLayout from "@layouts/LoginLayout";
 import { IsCapsLockModified } from "@services/CapsLock";
 import { postFirstFactor } from "@services/Password";
@@ -43,7 +43,7 @@ export interface Props {
 const FirstFactorForm = function (props: Props) {
     const { t: translate } = useTranslation();
 
-    const navigate = useNavigate();
+    const navigate = useRouterNavigate();
     const redirectionURL = useQueryParam(RedirectionURL);
     const requestMethod = useQueryParam(RequestMethod);
     const { flow, id: flowID, subflow } = useFlow();
