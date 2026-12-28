@@ -8,12 +8,15 @@ import ResetPasswordStep1 from "@views/ResetPassword/ResetPasswordStep1";
 
 const mockNavigate = vi.fn();
 
+let mockSearch: Record<string, string> = {};
+
 vi.mock("react-i18next", () => ({
     useTranslation: () => ({ t: (key: string) => key }),
 }));
 
 vi.mock("react-router", () => ({
     useNavigate: () => mockNavigate,
+    useSearchParams: () => [new URLSearchParams(mockSearch)],
 }));
 
 vi.mock("@components/ComponentWithTooltip", () => ({
@@ -44,6 +47,7 @@ vi.mock("@services/ResetPassword", () => ({
 
 beforeEach(() => {
     mockNavigate.mockReset();
+    mockSearch = {};
     mockCreateError.mockReset();
     mockCreateInfo.mockReset();
 });
@@ -84,7 +88,7 @@ it("navigates to index on successful reset", async () => {
     });
 
     expect(mockCreateInfo).toHaveBeenCalled();
-    expect(mockNavigate).toHaveBeenCalledWith("/");
+    expect(mockNavigate).toHaveBeenCalledWith({ pathname: "/" });
 });
 
 it("shows rate limited error", async () => {
@@ -107,7 +111,44 @@ it("shows rate limited error", async () => {
 it("navigates to index when cancel is clicked", () => {
     render(<ResetPasswordStep1 />);
     fireEvent.click(screen.getByText("Cancel"));
-    expect(mockNavigate).toHaveBeenCalledWith("/");
+    expect(mockNavigate).toHaveBeenCalledWith({ pathname: "/" });
+});
+
+describe("returning to the login page", () => {
+    const search = { flow: "openid_connect", flow_id: "123", rd: "https://app.example.com" };
+
+    it("keeps the search params after a successful reset request", async () => {
+        const { initiateResetPasswordProcess } = await import("@services/ResetPassword");
+        vi.mocked(initiateResetPasswordProcess).mockResolvedValue({ limited: false, retryAfter: 0 });
+        mockSearch = search;
+
+        render(<ResetPasswordStep1 />);
+
+        await act(async () => {
+            fireEvent.change(screen.getByLabelText("Username"), { target: { value: "testuser" } });
+        });
+
+        await act(async () => {
+            fireEvent.click(screen.getByText("Reset"));
+        });
+
+        expect(mockNavigate).toHaveBeenCalledWith({
+            pathname: "/",
+            search: "?flow=openid_connect&flow_id=123&rd=https%3A%2F%2Fapp.example.com",
+        });
+    });
+
+    it("keeps the search params when cancel is clicked", () => {
+        mockSearch = search;
+
+        render(<ResetPasswordStep1 />);
+        fireEvent.click(screen.getByText("Cancel"));
+
+        expect(mockNavigate).toHaveBeenCalledWith({
+            pathname: "/",
+            search: "?flow=openid_connect&flow_id=123&rd=https%3A%2F%2Fapp.example.com",
+        });
+    });
 });
 
 it("shows error when service throws", async () => {

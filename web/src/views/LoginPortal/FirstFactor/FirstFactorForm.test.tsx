@@ -13,7 +13,7 @@ const mocks = vi.hoisted(() => ({
     createErrorNotification: vi.fn(),
     navigate: vi.fn(),
     postMessage: vi.fn(),
-    queryParams: {} as Record<string, null | string>,
+    queryParams: {} as Record<string, string>,
     userCode: null as null | string,
 }));
 
@@ -23,7 +23,11 @@ vi.mock("react-i18next", () => ({
 
 vi.mock("react-router", async () => {
     const actual = await vi.importActual("react-router");
-    return { ...actual, useNavigate: () => mocks.navigate };
+    return {
+        ...actual,
+        useNavigate: () => mocks.navigate,
+        useSearchParams: () => [new URLSearchParams(mocks.queryParams)],
+    };
 });
 
 vi.mock("broadcast-channel", () => {
@@ -564,7 +568,21 @@ describe("reset password", () => {
 
         fireEvent.click(screen.getByText("Reset password?"));
 
-        expect(mocks.navigate).toHaveBeenCalledWith("/reset-password/step1");
+        expect(mocks.navigate).toHaveBeenCalledWith({ pathname: "/reset-password/step1" });
+    });
+
+    it("keeps the search params when navigating to the reset password route", () => {
+        const search = { flow: "openid_connect", flow_id: "123", rd: "https://app.example.com" };
+        mocks.queryParams = search;
+
+        renderForm({ resetPassword: true });
+
+        fireEvent.click(screen.getByText("Reset password?"));
+
+        expect(mocks.navigate).toHaveBeenCalledWith({
+            pathname: "/reset-password/step1",
+            search: "?flow=openid_connect&flow_id=123&rd=https%3A%2F%2Fapp.example.com",
+        });
     });
 
     it("opens the custom reset password URL when configured", () => {

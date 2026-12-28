@@ -5,7 +5,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import { useTranslation } from "react-i18next";
-import { useNavigate } from "react-router";
 
 import ComponentWithTooltip from "@components/ComponentWithTooltip";
 import { Button } from "@components/UI/Button";
@@ -14,6 +13,7 @@ import { Label } from "@components/UI/Label";
 import { Spinner } from "@components/UI/Spinner";
 import { IndexRoute } from "@constants/Routes";
 import { useNotifications } from "@contexts/NotificationsContext";
+import { useRouterNavigate } from "@hooks/RouterNavigate";
 import MinimalLayout from "@layouts/MinimalLayout";
 import { initiateResetPasswordProcess } from "@services/ResetPassword";
 
@@ -26,7 +26,7 @@ const ResetPasswordStep1 = function () {
     const timeoutRateLimitRef = useRef<null | ReturnType<typeof setTimeout>>(null);
 
     const { createErrorNotification, createInfoNotification } = useNotifications();
-    const navigate = useNavigate();
+    const navigate = useRouterNavigate();
     const { t: translate } = useTranslation();
 
     useEffect(() => {
