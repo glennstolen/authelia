@@ -75,6 +75,7 @@
 	"No WebAuthn Credentials have been registered if you'd like to register one click add": "Ingen WebAuthn opplysninger er registrert hvis du vil registrere ett klikk legge til",
 	"Not Eligible": "Ikke aktuelt",
 	"Old Password": "Gammelt passord",
+	"One-Time Code": "Engangskode",
 	"One-Time Password configuration": "Ett-tids passordkonfigurasjon",
 	"One-Time Password": "Engangs passord",
 	"One-Time Password Information": "Ett-tids passordinformasjon",
