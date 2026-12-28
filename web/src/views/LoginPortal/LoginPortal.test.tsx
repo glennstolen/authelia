@@ -242,6 +242,246 @@ it("OneFactor with TOTP preferred navigates to /2fa/totp", async () => {
     expect(mockNavigate).toHaveBeenNthCalledWith(1, "/2fa/totp");
 });
 
+it("OneFactor with unregistered TOTP preferred navigates to the registered available method", async () => {
+    vi.mocked(useAutheliaState).mockReturnValue([
+        { authentication_level: 1, factor_knowledge: true, username: "test" },
+        vi.fn(),
+        false,
+        undefined,
+    ]);
+    vi.mocked(useConfiguration).mockReturnValue([
+        {
+            available_methods: new Set([1, 2, 3]),
+            password_change_disabled: false,
+            password_reset_disabled: false,
+        },
+        vi.fn(),
+        false,
+        undefined,
+    ]);
+    vi.mocked(useUserInfoPOST).mockReturnValue([
+        {
+            display_name: "test",
+            emails: [],
+            has_duo: false,
+            has_totp: false,
+            has_webauthn: true,
+            method: 1,
+        },
+        vi.fn(),
+        false,
+        undefined,
+    ]);
+    vi.mocked(useLocalStorageMethodContext).mockReturnValue({
+        localStorageMethod: undefined,
+        localStorageMethodAvailable: true,
+        setLocalStorageMethod: vi.fn(),
+    });
+
+    render(
+        <MemoryRouter>
+            <LoginPortal {...defaultProps} />
+        </MemoryRouter>,
+    );
+
+    await waitFor(() => {
+        expect(mockNavigate).toHaveBeenCalledTimes(1);
+    });
+    expect(mockNavigate).toHaveBeenNthCalledWith(1, "/2fa/webauthn");
+});
+
+it("OneFactor with TOTP preferred and no registered method navigates to /2fa/totp", async () => {
+    vi.mocked(useAutheliaState).mockReturnValue([
+        { authentication_level: 1, factor_knowledge: true, username: "test" },
+        vi.fn(),
+        false,
+        undefined,
+    ]);
+    vi.mocked(useConfiguration).mockReturnValue([
+        {
+            available_methods: new Set([2, 1]),
+            password_change_disabled: false,
+            password_reset_disabled: false,
+        },
+        vi.fn(),
+        false,
+        undefined,
+    ]);
+    vi.mocked(useUserInfoPOST).mockReturnValue([
+        {
+            display_name: "test",
+            emails: [],
+            has_duo: false,
+            has_totp: false,
+            has_webauthn: false,
+            method: 1,
+        },
+        vi.fn(),
+        false,
+        undefined,
+    ]);
+    vi.mocked(useLocalStorageMethodContext).mockReturnValue({
+        localStorageMethod: undefined,
+        localStorageMethodAvailable: true,
+        setLocalStorageMethod: vi.fn(),
+    });
+
+    render(
+        <MemoryRouter>
+            <LoginPortal {...defaultProps} />
+        </MemoryRouter>,
+    );
+
+    await waitFor(() => {
+        expect(mockNavigate).toHaveBeenCalledTimes(1);
+    });
+    expect(mockNavigate).toHaveBeenNthCalledWith(1, "/2fa/totp");
+});
+
+it("OneFactor with several registered methods navigates to the preferred method", async () => {
+    vi.mocked(useAutheliaState).mockReturnValue([
+        { authentication_level: 1, factor_knowledge: true, username: "test" },
+        vi.fn(),
+        false,
+        undefined,
+    ]);
+    vi.mocked(useConfiguration).mockReturnValue([
+        {
+            available_methods: new Set([1, 2, 3]),
+            password_change_disabled: false,
+            password_reset_disabled: false,
+        },
+        vi.fn(),
+        false,
+        undefined,
+    ]);
+    vi.mocked(useUserInfoPOST).mockReturnValue([
+        {
+            display_name: "test",
+            emails: [],
+            has_duo: true,
+            has_totp: true,
+            has_webauthn: true,
+            method: 3,
+        },
+        vi.fn(),
+        false,
+        undefined,
+    ]);
+    vi.mocked(useLocalStorageMethodContext).mockReturnValue({
+        localStorageMethod: undefined,
+        localStorageMethodAvailable: true,
+        setLocalStorageMethod: vi.fn(),
+    });
+
+    render(
+        <MemoryRouter>
+            <LoginPortal {...defaultProps} />
+        </MemoryRouter>,
+    );
+
+    await waitFor(() => {
+        expect(mockNavigate).toHaveBeenCalledTimes(1);
+    });
+    expect(mockNavigate).toHaveBeenNthCalledWith(1, "/2fa/push");
+});
+
+it("OneFactor with MobilePush preferred and no stored device navigates to /2fa/push", async () => {
+    vi.mocked(useAutheliaState).mockReturnValue([
+        { authentication_level: 1, factor_knowledge: true, username: "test" },
+        vi.fn(),
+        false,
+        undefined,
+    ]);
+    vi.mocked(useConfiguration).mockReturnValue([
+        {
+            available_methods: new Set([1, 2, 3]),
+            password_change_disabled: false,
+            password_reset_disabled: false,
+        },
+        vi.fn(),
+        false,
+        undefined,
+    ]);
+    vi.mocked(useUserInfoPOST).mockReturnValue([
+        {
+            display_name: "test",
+            emails: [],
+            has_duo: false,
+            has_totp: true,
+            has_webauthn: true,
+            method: 3,
+        },
+        vi.fn(),
+        false,
+        undefined,
+    ]);
+    vi.mocked(useLocalStorageMethodContext).mockReturnValue({
+        localStorageMethod: undefined,
+        localStorageMethodAvailable: true,
+        setLocalStorageMethod: vi.fn(),
+    });
+
+    render(
+        <MemoryRouter>
+            <LoginPortal {...defaultProps} />
+        </MemoryRouter>,
+    );
+
+    await waitFor(() => {
+        expect(mockNavigate).toHaveBeenCalledTimes(1);
+    });
+    expect(mockNavigate).toHaveBeenNthCalledWith(1, "/2fa/push");
+});
+
+it("OneFactor with unregistered TOTP preferred navigates to it when local storage is unavailable", async () => {
+    vi.mocked(useAutheliaState).mockReturnValue([
+        { authentication_level: 1, factor_knowledge: true, username: "test" },
+        vi.fn(),
+        false,
+        undefined,
+    ]);
+    vi.mocked(useConfiguration).mockReturnValue([
+        {
+            available_methods: new Set([1, 2, 3]),
+            password_change_disabled: false,
+            password_reset_disabled: false,
+        },
+        vi.fn(),
+        false,
+        undefined,
+    ]);
+    vi.mocked(useUserInfoPOST).mockReturnValue([
+        {
+            display_name: "test",
+            emails: [],
+            has_duo: false,
+            has_totp: false,
+            has_webauthn: true,
+            method: 1,
+        },
+        vi.fn(),
+        false,
+        undefined,
+    ]);
+    vi.mocked(useLocalStorageMethodContext).mockReturnValue({
+        localStorageMethod: undefined,
+        localStorageMethodAvailable: false,
+        setLocalStorageMethod: vi.fn(),
+    });
+
+    render(
+        <MemoryRouter>
+            <LoginPortal {...defaultProps} />
+        </MemoryRouter>,
+    );
+
+    await waitFor(() => {
+        expect(mockNavigate).toHaveBeenCalledTimes(1);
+    });
+    expect(mockNavigate).toHaveBeenNthCalledWith(1, "/2fa/totp");
+});
+
 it("OneFactor with WebAuthn preferred navigates to /2fa/webauthn", async () => {
     vi.mocked(useAutheliaState).mockReturnValue([
         { authentication_level: 1, factor_knowledge: true, username: "test" },

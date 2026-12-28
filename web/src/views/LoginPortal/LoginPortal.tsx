@@ -26,6 +26,7 @@ import { useRouterNavigate } from "@hooks/RouterNavigate";
 import { useAutheliaState } from "@hooks/State";
 import { useUserInfoPOST } from "@hooks/UserInfo";
 import { SecondFactorMethod } from "@models/Methods";
+import { UserInfo } from "@models/UserInfo";
 import { checkSafeRedirection } from "@services/SafeRedirection";
 import { AuthenticationLevel } from "@services/State";
 import LoadingPage from "@views/LoadingPage/LoadingPage";
@@ -45,6 +46,29 @@ export interface Props {
 const RedirectionErrorMessage =
     "Redirection was determined to be unsafe and aborted ensure the redirection URL is correct";
 
+const resolveSecondFactorMethod = function (
+    chosen: SecondFactorMethod | undefined,
+    available: Set<SecondFactorMethod>,
+    userInfo: UserInfo,
+): SecondFactorMethod {
+    // The method chosen in this browser is shown even when it's not registered, as that's how a user gets to register it.
+    if (chosen && available.has(chosen)) {
+        return chosen;
+    }
+
+    // A preference for push holds without a stored device, as the device is stored the first time push is used.
+    const methods: [SecondFactorMethod, boolean][] = [
+        [SecondFactorMethod.TOTP, userInfo.has_totp],
+        [SecondFactorMethod.WebAuthn, userInfo.has_webauthn],
+        [SecondFactorMethod.MobilePush, userInfo.has_duo || userInfo.method === SecondFactorMethod.MobilePush],
+    ];
+
+    const usable = methods.filter(([method, has]) => has && available.has(method)).map(([method]) => method);
+    const candidates = usable.length === 0 ? [...available] : usable;
+
+    return candidates.includes(userInfo.method) ? userInfo.method : candidates[0];
+};
+
 const LoginPortal = function (props: Props) {
     const location = useLocation();
     const redirectionURL = useQueryParam(RedirectionURL);
@@ -52,7 +76,7 @@ const LoginPortal = function (props: Props) {
     const [firstFactorDisabled, setFirstFactorDisabled] = useState(true);
     const [broadcastRedirect, setBroadcastRedirect] = useState(false);
     const redirector = useRedirector();
-    const { localStorageMethod } = useLocalStorageMethodContext();
+    const { localStorageMethod, localStorageMethodAvailable } = useLocalStorageMethodContext();
     const { t: translate } = useTranslation();
 
     const [state, fetchState, , fetchStateError] = useAutheliaState();
@@ -127,7 +151,9 @@ const LoginPortal = function (props: Props) {
             if (configuration.available_methods.size === 0) {
                 navigate(AuthenticatedRoute, false);
             } else {
-                const method = localStorageMethod || userInfo.method;
+                // Without local storage the method chosen on the second factor page is saved as the user preference.
+                const chosen = localStorageMethodAvailable ? localStorageMethod : userInfo.method;
+                const method = resolveSecondFactorMethod(chosen, configuration.available_methods, userInfo);
 
                 if (!state!.factor_knowledge) {
                     navigate(`${SecondFactorRoute}${SecondFactorPasswordSubRoute}`);
@@ -140,7 +166,7 @@ const LoginPortal = function (props: Props) {
                 }
             }
         }
-    }, [state, userInfo, configuration, navigate, localStorageMethod]);
+    }, [state, userInfo, configuration, navigate, localStorageMethod, localStorageMethodAvailable]);
 
     useEffect(() => {
         (async function () {
