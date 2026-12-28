@@ -88,6 +88,16 @@ function renderDialog(
     return { ...render(<SecondFactorDialog {...merged} />), handleClosed, handleOpened };
 }
 
+function pressOutside() {
+    const overlay = document.querySelector('[data-slot="dialog-overlay"]') as HTMLElement;
+
+    fireEvent.pointerDown(overlay);
+    fireEvent.mouseDown(overlay);
+    fireEvent.pointerUp(overlay);
+    fireEvent.mouseUp(overlay);
+    fireEvent.click(overlay);
+}
+
 beforeEach(() => {
     vi.clearAllMocks();
     mocks.supportsWebAuthn = true;
@@ -314,6 +324,23 @@ describe("cancelling", () => {
         fireEvent.click(screen.getByText("Cancel"));
 
         expect(handleClosed).toHaveBeenCalledWith(false, false);
+    });
+
+    it("closes when Escape is pressed", async () => {
+        const { handleClosed } = renderDialog();
+
+        fireEvent.keyDown(document.activeElement ?? document.body, { key: "Escape" });
+
+        await waitFor(() => expect(handleClosed).toHaveBeenCalledWith(false, false));
+    });
+
+    it("stays open when pressing outside", () => {
+        const { handleClosed } = renderDialog();
+
+        pressOutside();
+
+        expect(screen.getByText("Identity Verification")).toBeInTheDocument();
+        expect(handleClosed).not.toHaveBeenCalled();
     });
 
     it("returns to the first step after cancelling", async () => {
