@@ -1,0 +1,62 @@
+# SPDX-FileCopyrightText: 2026 Authelia
+#
+# SPDX-License-Identifier: Apache-2.0
+
+---
+name: Patched Image
+
+# Builds the image of a patched release when it is tagged, and publishes it as
+# ghcr.io/<this repository>:4.39.28-patch-1.0. The summary of the run has the
+# digest, which is what a deployment names.
+on:
+  push:
+    tags:
+      - 'v[0-9]+.[0-9]+.[0-9]+-patch-[0-9]+.[0-9]+'
+
+permissions: {}
+
+jobs:
+  image:
+    name: Build and publish
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    permissions:
+      contents: read
+      packages: write
+    env:
+      TAG: ${{ github.ref_name }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          # All of it: the check below needs the release branch, and Go the tag.
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Check that the tag is on its release branch
+        run: |
+          version=${TAG#v}
+          branch="release-${version%%-*}-patched"
+          if ! git merge-base --is-ancestor "${GITHUB_SHA}" "origin/$branch"; then
+            echo "::error::${TAG} is not on $branch"
+            exit 1
+          fi
+          echo "IMAGE=ghcr.io/${GITHUB_REPOSITORY,,}:$version" >>"${GITHUB_ENV}"
+      - name: Build
+        run: |
+          docker build --file Dockerfile.patched --tag "${IMAGE}" \
+            --build-arg VERSION="${TAG}" --build-arg COMMIT="${GITHUB_SHA}" \
+            --label org.opencontainers.image.title=authelia \
+            --label org.opencontainers.image.version="${TAG#v}" \
+            --label org.opencontainers.image.revision="${GITHUB_SHA}" \
+            --label org.opencontainers.image.source="${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}" \
+            .
+      - name: Test
+        run: .github/patched_image_test.sh "${IMAGE}" "${TAG}"
+      - name: Publish
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          echo "${GITHUB_TOKEN}" | docker login ghcr.io --username "${GITHUB_ACTOR}" --password-stdin
+          docker push "${IMAGE}"
+          docker inspect --format '    {{ index .RepoDigests 0 }}' "${IMAGE}" >>"${GITHUB_STEP_SUMMARY}"
+...
