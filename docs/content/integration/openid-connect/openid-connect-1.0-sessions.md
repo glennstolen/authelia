@@ -88,8 +88,9 @@ by a security check, or when the End-User signs in again and their previous sess
 same way once Authelia determines that the session no longer exists, which it checks every 5 minutes. Until then the
 OpenID Connect sessions, including their online refresh tokens, may remain usable for up to about 5 minutes after the
 session ended. When the End-User changes their own password their other sessions are ended straight away instead, and
-they can choose to [sign out everywhere](#sign-out-everywhere). Likewise all of their sessions are ended straight away
-when an administrator deletes them or changes their password.
+they can choose to [sign out everywhere](#sign-out-everywhere). Their other sessions are also ended straight away when
+they reset a forgotten password. Likewise all of their sessions are ended straight away when an administrator deletes
+them or changes their password.
 
 As a session is determined to no longer exist when it's absent from the
 [session provider](../../configuration/session/introduction.md#providers), a
@@ -164,8 +165,9 @@ other session, as an ID Token alone does not prove the browser belongs to the En
 directly to the client, without involving the browser of the End-User. When a session ends, Authelia attempts to send
 every participating client configured with a [backchannel_logout_uri] its own Logout Token, which includes the `sid`
 claim of the ID Tokens it was issued. The Logout Tokens are queued straight away when the End-User logs out, when they
-change their own password which ends their other sessions, or when an administrator deletes them or changes their
-password, and within a few minutes when the session ends in any other way, see [Session Termination](#session-termination).
+change or reset their own password which ends their other sessions, or when an administrator deletes them or changes
+their password, and within a few minutes when the session ends in any other way, see
+[Session Termination](#session-termination).
 
 ### Delivery
 

@@ -1234,6 +1234,125 @@ func TestResetPasswordPOST(t *testing.T) {
 	}
 }
 
+func TestResetPasswordPOSTShouldDestroyTheOtherSessions(t *testing.T) {
+	testCases := []struct {
+		name    string
+		failing bool
+	}{
+		{
+			"ShouldDestroyThemOnEveryDomain",
+			false,
+		},
+		{
+			"ShouldSucceedWhenTheyCanNotBeDestroyed",
+			true,
+		},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			mock := mocks.NewMockAutheliaCtx(t)
+
+			defer mock.Close()
+
+			sessions := []struct {
+				domain, username, expected string
+				cookie                     []byte
+			}{
+				{domain: "example.com", username: testUsername, expected: ""},
+				{domain: "example2.com", username: testUsername, expected: ""},
+				{domain: "example2.com", username: "fred", expected: "fred"},
+			}
+
+			for i, s := range sessions {
+				strategy, err := mock.Ctx.Providers.Session.GetStrategy(s.domain)
+				require.NoError(t, err)
+
+				ctx := middlewares.NewAutheliaCtx(&fasthttp.RequestCtx{}, mock.Ctx.Configuration, mock.Ctx.Providers)
+
+				userSession := strategy.New(s.username)
+
+				require.NoError(t, strategy.Save(ctx, &userSession))
+
+				sessions[i].cookie = ctx.Request.Header.Cookie(session.SessionCookieName(strategy.GetConfig().Name))
+			}
+
+			setTestPasswordResetUsername(t, mock)
+
+			destroyed := 0
+
+			if tc.failing {
+				mock.Ctx.Providers.Session = &failingSessionProvider{Provider: mock.Ctx.Providers.Session, calls: &destroyed}
+			}
+
+			mock.Ctx.Providers.PasswordPolicy = middlewares.NewPasswordPolicyProvider(schema.PasswordPolicy{})
+			mock.Ctx.Request.SetBodyString(`{"password":"password123"}`)
+
+			setTestPasswordResetSuccessExpectations(mock)
+
+			ResetPasswordPOST(mock.Ctx)
+
+			assert.Equal(t, fasthttp.StatusOK, mock.Ctx.Response.StatusCode())
+
+			if tc.failing {
+				assert.Equal(t, 1, destroyed)
+
+				AssertLogEntryMessageAndError(t, mock.Hook.LastEntry(), "User has changed their password but some of their other sessions could not be destroyed", "sessions not destroyed")
+
+				return
+			}
+
+			for _, s := range sessions {
+				strategy, err := mock.Ctx.Providers.Session.GetStrategy(s.domain)
+				require.NoError(t, err)
+
+				ctx := middlewares.NewAutheliaCtx(&fasthttp.RequestCtx{}, mock.Ctx.Configuration, mock.Ctx.Providers)
+
+				ctx.Request.Header.SetCookieBytesKV([]byte(session.SessionCookieName(strategy.GetConfig().Name)), s.cookie)
+
+				actual, err := strategy.Get(ctx)
+				require.NoError(t, err)
+
+				assert.Equal(t, s.expected, actual.Username)
+			}
+		})
+	}
+}
+
+func TestResetPasswordPOSTShouldLogoutTheOtherOpenIDConnectSessions(t *testing.T) {
+	mock := mocks.NewMockAutheliaCtx(t)
+
+	defer mock.Close()
+
+	rp := newTestBackChannelLogoutRP(t)
+
+	userSession, issuer := setupTestBackChannelLogout(t, mock, schema.IdentityProvidersOpenIDConnectClient{ID: "notified", BackChannelLogoutURI: rp.URL})
+
+	subject, err := mock.Ctx.Providers.OpenIDConnect.GetSubject(mock.Ctx, "", testUsername)
+	require.NoError(t, err)
+
+	mock.StorageMock.EXPECT().LoadOAuth2SessionIDsByUsername(gomock.Any(), testUsername).Return([]model.OAuth2SessionID{
+		{Issuer: issuer, PublicID: userSession.PublicID},
+		{Issuer: issuer, PublicID: "other"},
+	}, nil)
+
+	setupTestBackChannelLogoutStore(mock, issuer, "other", testBackChannelLogoutParticipant{sid: uuid.Must(uuid.NewRandom()).String(), clientID: "notified", subject: subject.String()})
+
+	setTestPasswordResetUsername(t, mock)
+
+	mock.Ctx.Providers.PasswordPolicy = middlewares.NewPasswordPolicyProvider(schema.PasswordPolicy{})
+	mock.Ctx.Request.SetBodyString(`{"password":"password123"}`)
+
+	setTestPasswordResetSuccessExpectations(mock)
+
+	ResetPasswordPOST(mock.Ctx)
+
+	oidcBackChannelLogoutDeliveries.Wait()
+
+	assert.Equal(t, fasthttp.StatusOK, mock.Ctx.Response.StatusCode())
+	assert.Len(t, rp.Received(), 1)
+}
+
 func TestResetPasswordIdentityStart(t *testing.T) {
 	testCases := []struct {
 		Name     string
