@@ -246,6 +246,7 @@ const SecondFactorDialog = function (props: Props) {
     return (
         <Dialog
             open={open}
+            disablePointerDismissal
             onOpenChange={(isOpen) => {
                 if (!isOpen) handleCancelled();
             }}

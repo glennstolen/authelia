@@ -83,6 +83,16 @@ function clickCancel() {
     fireEvent.click(document.getElementById("dialog-cancel") as HTMLButtonElement);
 }
 
+function pressOutside() {
+    const overlay = document.querySelector('[data-slot="dialog-overlay"]') as HTMLElement;
+
+    fireEvent.pointerDown(overlay);
+    fireEvent.mouseDown(overlay);
+    fireEvent.pointerUp(overlay);
+    fireEvent.mouseUp(overlay);
+    fireEvent.click(overlay);
+}
+
 beforeEach(() => {
     vi.clearAllMocks();
     vi.spyOn(console, "error").mockImplementation(() => {});
@@ -355,6 +365,17 @@ describe("dismissal", () => {
         fireEvent.keyDown(document.activeElement ?? document.body, { key: "Escape" });
 
         await waitFor(() => expect(handleClosed).toHaveBeenCalledWith(false));
+    });
+
+    it("stays open and keeps the code valid when pressing outside", async () => {
+        const { handleClosed } = renderDialog();
+        await screen.findByText("Cancel");
+
+        pressOutside();
+
+        expect(screen.getByText("Identity Verification")).toBeInTheDocument();
+        expect(handleClosed).not.toHaveBeenCalled();
+        expect(deleteMock).not.toHaveBeenCalled();
     });
 
     it("logs when there is no delete code to invalidate", async () => {
