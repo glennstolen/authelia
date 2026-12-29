@@ -43,6 +43,7 @@ const assertionResponse = { id: "credential-id" };
 
 const defaultProps = {
     disabled: false,
+    divider: true,
     onAuthenticationError: vi.fn(),
     onAuthenticationStart: vi.fn(),
     onAuthenticationStop: vi.fn(),
@@ -89,6 +90,12 @@ describe("rendering", () => {
         expect(screen.getByText("Sign in with a passkey")).toBeInTheDocument();
         expect(screen.getByText("or")).toBeInTheDocument();
         expect(screen.getByTestId("passkey-icon")).toBeInTheDocument();
+    });
+
+    it("renders no divider when nothing is above the button", () => {
+        renderForm({ divider: false });
+        expect(getButton()).toBeInTheDocument();
+        expect(screen.queryByText("or")).not.toBeInTheDocument();
     });
 
     it("renders button as disabled when disabled prop is true", () => {

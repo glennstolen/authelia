@@ -71,6 +71,7 @@
 	"Settings": "Innstillinger",
 	"Sign in": "Logg inn",
 	"Sign in with a passkey": "Logg inn med tilgangsnøkkel",
+	"Sign in with username and password": "Logg inn med brukernavn og passord",
 	"Sign out": "Logg ut",
 	"Successfully revoked the One-Time Code": "Fjernet engangskoden din på nytt",
 	"Successfully revoked the Token": "Vellykket tilbakekalling av Token",
