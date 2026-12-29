@@ -4,6 +4,7 @@
 
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 
+import { LocalStorageFirstFactorMethod } from "@constants/LocalStorage";
 import { postFirstFactor } from "@services/Password";
 import FirstFactorForm from "@views/LoginPortal/FirstFactor/FirstFactorForm";
 
@@ -78,6 +79,7 @@ vi.mock("@views/LoginPortal/FirstFactor/PasskeyForm", () => ({
         <div
             data-testid="passkey-form"
             data-disabled={String(props.disabled)}
+            data-divider={String(props.divider)}
             data-remember-me={String(props.rememberMe)}
         >
             <button data-testid="passkey-start" onClick={() => props.onAuthenticationStart()} />
@@ -141,6 +143,7 @@ beforeEach(() => {
     mocks.queryParams = {};
     mocks.userCode = null;
     postFirstFactorMock.mockReset();
+    localStorage.clear();
 });
 
 describe("rendering", () => {
@@ -687,5 +690,99 @@ describe("passkey integration", () => {
         renderForm({ passkeyLogin: true, rememberMe: true });
 
         expect(screen.getByTestId("passkey-form")).toHaveAttribute("data-remember-me", "true");
+    });
+});
+
+describe("the method of the last sign in", () => {
+    function getPasswordLink() {
+        return screen.queryByText("Sign in with username and password");
+    }
+
+    it("shows the username and password first in a browser with no earlier sign in", () => {
+        renderForm({ passkeyLogin: true, resetPassword: true });
+
+        expect(getUsername()).toBeInTheDocument();
+        expect(getPasswordLink()).not.toBeInTheDocument();
+        expect(screen.getByTestId("passkey-form")).toHaveAttribute("data-divider", "true");
+    });
+
+    it("shows only the passkey after a sign in with a passkey", () => {
+        const { unmount } = renderForm({ passkeyLogin: true });
+        fireEvent.click(screen.getByTestId("passkey-success"));
+        expect(getUsername()).toBeInTheDocument();
+        unmount();
+
+        renderForm({ passkeyLogin: true, rememberMe: true, resetPassword: true });
+
+        expect(screen.getByTestId("passkey-form")).toHaveAttribute("data-divider", "false");
+        expect(screen.queryByLabelText(/Username/)).not.toBeInTheDocument();
+        expect(screen.queryByLabelText(/Password/)).not.toBeInTheDocument();
+        expect(document.getElementById("sign-in-button")).not.toBeInTheDocument();
+        expect(screen.queryByText("Reset password?")).not.toBeInTheDocument();
+    });
+
+    it("shows and focuses the username when the user asks for the password", async () => {
+        localStorage.setItem(LocalStorageFirstFactorMethod, "passkey");
+        renderForm({ passkeyLogin: true, resetPassword: true });
+
+        fireEvent.click(getPasswordLink() as HTMLElement);
+
+        await waitFor(() => expect(getUsername()).toHaveFocus());
+        expect(getPassword()).toBeInTheDocument();
+        expect(screen.getByText("Reset password?")).toBeInTheDocument();
+        expect(screen.getByTestId("passkey-form")).toHaveAttribute("data-divider", "true");
+        expect(getPasswordLink()).not.toBeInTheDocument();
+    });
+
+    it("shows the username and password when the passkey fails or is cancelled", () => {
+        localStorage.setItem(LocalStorageFirstFactorMethod, "passkey");
+        renderForm({ passkeyLogin: true });
+
+        fireEvent.click(screen.getByTestId("passkey-error"));
+
+        expect(getUsername()).toBeInTheDocument();
+        expect(getPassword()).toBeInTheDocument();
+        expect(mocks.createErrorNotification).toHaveBeenCalledWith("passkey failed");
+    });
+
+    it("shows the username and password first again after a sign in with a password", async () => {
+        localStorage.setItem(LocalStorageFirstFactorMethod, "passkey");
+        postFirstFactorMock.mockResolvedValue(undefined as any);
+        const { props, unmount } = renderForm({ passkeyLogin: true });
+
+        fireEvent.click(getPasswordLink() as HTMLElement);
+        fillCredentials();
+        fireEvent.click(document.getElementById("sign-in-button") as HTMLElement);
+        await waitFor(() => expect(props.onAuthenticationSuccess).toHaveBeenCalled());
+        unmount();
+
+        renderForm({ passkeyLogin: true });
+
+        expect(getUsername()).toBeInTheDocument();
+    });
+
+    it("keeps the passkey first after a sign in with a password that failed", async () => {
+        localStorage.setItem(LocalStorageFirstFactorMethod, "passkey");
+        vi.spyOn(console, "error").mockImplementation(() => {});
+        postFirstFactorMock.mockRejectedValue(new Error("failed"));
+        const { unmount } = renderForm({ passkeyLogin: true });
+
+        fireEvent.click(getPasswordLink() as HTMLElement);
+        fillCredentials();
+        fireEvent.click(document.getElementById("sign-in-button") as HTMLElement);
+        await waitFor(() => expect(mocks.createErrorNotification).toHaveBeenCalled());
+        unmount();
+
+        renderForm({ passkeyLogin: true });
+
+        expect(screen.queryByLabelText(/Username/)).not.toBeInTheDocument();
+    });
+
+    it("shows the username and password when passkey sign in is turned off", () => {
+        localStorage.setItem(LocalStorageFirstFactorMethod, "passkey");
+        renderForm({ passkeyLogin: false });
+
+        expect(getUsername()).toBeInTheDocument();
+        expect(getPasswordLink()).not.toBeInTheDocument();
     });
 });
