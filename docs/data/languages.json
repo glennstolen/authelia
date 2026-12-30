@@ -540,6 +540,33 @@
       "parent": "id"
     },
     {
+      "display": "Íslenska",
+      "locale": "is",
+      "namespaces": [
+        "consent",
+        "portal",
+        "settings"
+      ],
+      "fallbacks": [
+        "en"
+      ],
+      "parent": ""
+    },
+    {
+      "display": "Íslenska",
+      "locale": "is-IS",
+      "namespaces": [
+        "consent",
+        "portal",
+        "settings"
+      ],
+      "fallbacks": [
+        "is",
+        "en"
+      ],
+      "parent": "is"
+    },
+    {
       "display": "Italiano",
       "locale": "it",
       "namespaces": [
@@ -835,6 +862,33 @@
         "en"
       ],
       "parent": "nl"
+    },
+    {
+      "display": "Nynorsk",
+      "locale": "nn",
+      "namespaces": [
+        "consent",
+        "portal",
+        "settings"
+      ],
+      "fallbacks": [
+        "en"
+      ],
+      "parent": ""
+    },
+    {
+      "display": "Nynorsk",
+      "locale": "nn-NO",
+      "namespaces": [
+        "consent",
+        "portal",
+        "settings"
+      ],
+      "fallbacks": [
+        "nn",
+        "en"
+      ],
+      "parent": "nn"
     },
     {
       "display": "Norsk Bokmål",
