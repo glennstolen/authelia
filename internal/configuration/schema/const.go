@@ -93,6 +93,9 @@ const (
 
 	// LDAPGroupSearchModeMemberOf is the string for the memberOf group search mode.
 	LDAPGroupSearchModeMemberOf = "memberof"
+
+	// LDAPGroupSearchModeAttribute is the string for the attribute group search mode.
+	LDAPGroupSearchModeAttribute = "attribute"
 )
 
 // TOTP Algorithm.

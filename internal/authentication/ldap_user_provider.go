@@ -476,7 +476,9 @@ func (p *LDAPUserProvider) getUserProfileResultToProfile(username string, entry 
 		DN:          entry.DN,
 		Emails:      getValuesFromEntry(entry, p.config.Attributes.Mail),
 		DisplayName: getValueFromEntry(entry, p.config.Attributes.DisplayName),
-		MemberOf:    getValuesFromEntry(entry, p.config.Attributes.MemberOf),
+		// The server may answer with another case than the configured one. Missing the attribute for that reason would
+		// look the same as a user without groups.
+		MemberOf: entry.GetEqualFoldAttributeValues(p.config.Attributes.MemberOf),
 	}
 
 	attrUsername := getValuesFromEntry(entry, p.config.Attributes.Username)
@@ -601,6 +603,10 @@ func (p *LDAPUserProvider) getUserProfileResultToProfileExtended(username string
 }
 
 func (p *LDAPUserProvider) getUserGroups(client LDAPExtendedClient, username string, profile *ldapUserProfile) (groups []string, err error) {
+	if p.config.GroupSearchMode == schema.LDAPGroupSearchModeAttribute {
+		return p.getUserGroupsFromAttribute(username, profile)
+	}
+
 	request := ldap.NewSearchRequest(
 		p.groupsBaseDN, ldap.ScopeWholeSubtree, ldap.NeverDerefAliases,
 		0, 0, false, p.resolveGroupsFilter(username, profile), p.groupsAttributes, nil,
@@ -674,6 +680,57 @@ func (p *LDAPUserProvider) getUserGroupsRequestMemberOf(client LDAPExtendedClien
 	}
 
 	return groups, nil
+}
+
+// getUserGroupsFromAttribute returns the groups named by the member of attribute of the user, which the user search has
+// already returned, so that no group search is performed. Every value must be understood: access control rules can deny
+// or require more of the members of a group, so leaving a group out could grant access instead of refusing it.
+func (p *LDAPUserProvider) getUserGroupsFromAttribute(username string, profile *ldapUserProfile) (groups []string, err error) {
+	p.log.
+		WithField("base_dn", p.groupsBaseDN).
+		WithField("values", profile.MemberOf).
+		WithField("mode", p.config.GroupSearchMode).
+		Trace("Reading groups from the user attribute")
+
+	if len(profile.MemberOf) == 0 {
+		return nil, nil
+	}
+
+	var base *ldap.DN
+
+	if base, err = ldap.ParseDN(p.groupsBaseDN); err != nil {
+		return nil, fmt.Errorf("unable to retrieve groups of user '%s'. Cause: error occurred parsing the groups base distinguished name '%s': %w", username, p.groupsBaseDN, err)
+	}
+
+	groups = make([]string, len(profile.MemberOf))
+
+	for i, value := range profile.MemberOf {
+		if groups[i], err = p.getUserGroupFromDN(value, base); err != nil {
+			return nil, fmt.Errorf("unable to retrieve groups of user '%s'. Cause: error occurred reading the value '%s' of the attribute '%s': %w", username, value, p.config.Attributes.MemberOf, err)
+		}
+	}
+
+	return groups, nil
+}
+
+func (p *LDAPUserProvider) getUserGroupFromDN(value string, base *ldap.DN) (group string, err error) {
+	var dn *ldap.DN
+
+	if dn, err = ldap.ParseDN(value); err != nil {
+		return "", fmt.Errorf("the value is not a distinguished name: %w", err)
+	}
+
+	if len(dn.RDNs) == 0 || !base.EqualFold(&ldap.DN{RDNs: dn.RDNs[1:]}) {
+		return "", fmt.Errorf("the distinguished name is not directly below the groups base distinguished name '%s'", p.groupsBaseDN)
+	}
+
+	attributes := dn.RDNs[0].Attributes
+
+	if len(attributes) != 1 || !strings.EqualFold(attributes[0].Type, p.config.Attributes.GroupName) || attributes[0].Value == "" {
+		return "", fmt.Errorf("the first relative distinguished name must have a value for the group name attribute '%s' and nothing else", p.config.Attributes.GroupName)
+	}
+
+	return attributes[0].Value, nil
 }
 
 func (p *LDAPUserProvider) getUserGroupFromEntry(entry *ldap.Entry) string {

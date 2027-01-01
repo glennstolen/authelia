@@ -140,6 +140,8 @@ const (
 		"must contain one of the %s placeholders when using a group_search_mode of '%s' but they're absent"
 	errFmtLDAPAuthBackendFilterMissingAttribute = "authentication_backend: ldap: attributes: option '%s' " +
 		"must be provided when using the %s placeholder but it's absent"
+	errFmtLDAPAuthBackendGroupSearchModeMissingAttribute = "authentication_backend: ldap: attributes: option '%s' " +
+		"must be provided when using a group_search_mode of '%s' but it's absent"
 )
 
 // TOTP Error constants.
@@ -531,6 +533,7 @@ var (
 	validLDAPGroupSearchModes = []string{
 		schema.LDAPGroupSearchModeFilter,
 		schema.LDAPGroupSearchModeMemberOf,
+		schema.LDAPGroupSearchModeAttribute,
 	}
 )
 

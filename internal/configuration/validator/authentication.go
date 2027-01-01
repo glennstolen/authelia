@@ -577,6 +577,10 @@ func validateLDAPGroupFilter(config *schema.AuthenticationBackend, validator *sc
 		}
 	}
 
+	if config.LDAP.GroupSearchMode == schema.LDAPGroupSearchModeAttribute && config.LDAP.Attributes.MemberOf == "" {
+		validator.Push(fmt.Errorf(errFmtLDAPAuthBackendGroupSearchModeMissingAttribute, "member_of", config.LDAP.GroupSearchMode))
+	}
+
 	if pMemberOfDN && config.LDAP.Attributes.DistinguishedName == "" {
 		validator.Push(fmt.Errorf(errFmtLDAPAuthBackendFilterMissingAttribute, "distinguished_name", utils.StringJoinOr([]string{"{memberof:dn}"})))
 	}
