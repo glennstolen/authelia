@@ -255,7 +255,8 @@ using the following filter which is currently only tested against Microsoft Acti
 {{< confkey type="string" default="filter" required="no" >}}
 
 The group search mode controls how user groups are discovered. The default of `filter` directly uses the filter to
-determine the result. The `memberof` experimental mode does another special filtered search. See the
+determine the result. The `memberof` experimental mode does another special filtered search. The `attribute` mode reads
+the groups from the [member_of](#member_of) attribute of the user and does not search for groups. See the
 [Integration Documentation](../../integration/ldap/introduction.md#group-search-modes) for more information.
 
 ### permit_referrals
@@ -466,7 +467,7 @@ default negating this requirement. Refer to the [attribute defaults](../../integ
 {{< /callout >}}
 
 The directory server attribute which contains the groups a user is a member of. This is currently only used for the
-`memberof` group search mode.
+`memberof` and `attribute` group search modes.
 
 #### group_name
 

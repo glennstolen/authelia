@@ -2408,6 +2408,208 @@ func TestShouldReturnUsernameFromLDAPSearchModeMemberOfDN(t *testing.T) {
 	assert.Equal(t, details.Username, "John")
 }
 
+func TestLDAPUserProvider_GroupSearchModeAttribute(t *testing.T) {
+	const prefix = "unable to retrieve groups of user 'john'. Cause: "
+
+	testCases := []struct {
+		name      string
+		baseDN    string
+		attribute string
+		memberOf  []string
+		expected  []string
+		err       string
+	}{
+		{
+			name:     "ShouldReturnGroups",
+			memberOf: []string{"cn=admins,ou=groups,dc=example,dc=com", "cn=users,ou=groups,dc=example,dc=com"},
+			expected: []string{"admins", "users"},
+		},
+		{
+			name:     "ShouldIgnoreCaseExceptInTheGroupName",
+			memberOf: []string{"CN=Admins,OU=Groups,DC=EXAMPLE,DC=com"},
+			expected: []string{"Admins"},
+		},
+		{
+			name:      "ShouldIgnoreCaseInTheAttributeName",
+			attribute: "MEMBEROF",
+			memberOf:  []string{"cn=admins,ou=groups,dc=example,dc=com"},
+			expected:  []string{"admins"},
+		},
+		{
+			name:     "ShouldIgnoreSpacesBetweenRelativeDistinguishedNames",
+			memberOf: []string{"cn=admins, ou=groups, dc=example, dc=com"},
+			expected: []string{"admins"},
+		},
+		{
+			name:     "ShouldUnescapeTheGroupName",
+			memberOf: []string{`cn=admins\, europe,ou=groups,dc=example,dc=com`, `cn=bl\c3\a5,ou=groups,dc=example,dc=com`},
+			expected: []string{"admins, europe", "blå"},
+		},
+		{
+			name: "ShouldReturnNoGroupsWithoutTheAttribute",
+		},
+		{
+			name:     "ShouldErrOnGroupOutsideTheBase",
+			memberOf: []string{"cn=users,ou=groups,dc=example,dc=com", "cn=admins,ou=other,dc=example,dc=com"},
+			err:      prefix + "error occurred reading the value 'cn=admins,ou=other,dc=example,dc=com' of the attribute 'memberOf': the distinguished name is not directly below the groups base distinguished name 'ou=groups,dc=example,dc=com'",
+		},
+		{
+			name:     "ShouldErrOnGroupFurtherBelowTheBase",
+			memberOf: []string{"cn=admins,ou=nested,ou=groups,dc=example,dc=com"},
+			err:      prefix + "error occurred reading the value 'cn=admins,ou=nested,ou=groups,dc=example,dc=com' of the attribute 'memberOf': the distinguished name is not directly below the groups base distinguished name 'ou=groups,dc=example,dc=com'",
+		},
+		{
+			name:     "ShouldErrOnTheBaseItself",
+			memberOf: []string{"ou=groups,dc=example,dc=com"},
+			err:      prefix + "error occurred reading the value 'ou=groups,dc=example,dc=com' of the attribute 'memberOf': the distinguished name is not directly below the groups base distinguished name 'ou=groups,dc=example,dc=com'",
+		},
+		{
+			name:     "ShouldErrOnEmptyValue",
+			memberOf: []string{""},
+			err:      prefix + "error occurred reading the value '' of the attribute 'memberOf': the distinguished name is not directly below the groups base distinguished name 'ou=groups,dc=example,dc=com'",
+		},
+		{
+			name:     "ShouldErrOnValueWhichIsNotADistinguishedName",
+			memberOf: []string{"cn=users,ou=groups,dc=example,dc=com", "admins"},
+			err:      prefix + "error occurred reading the value 'admins' of the attribute 'memberOf': the value is not a distinguished name: DN ended with incomplete type, value pair",
+		},
+		{
+			name:     "ShouldErrOnUnescapedCommaInTheGroupName",
+			memberOf: []string{"cn=admins, europe,ou=groups,dc=example,dc=com"},
+			err:      prefix + "error occurred reading the value 'cn=admins, europe,ou=groups,dc=example,dc=com' of the attribute 'memberOf': the value is not a distinguished name: incomplete type, value pair",
+		},
+		{
+			name:     "ShouldErrOnAnotherAttributeThanTheGroupName",
+			memberOf: []string{"uid=admins,ou=groups,dc=example,dc=com"},
+			err:      prefix + "error occurred reading the value 'uid=admins,ou=groups,dc=example,dc=com' of the attribute 'memberOf': the first relative distinguished name must have a value for the group name attribute 'cn' and nothing else",
+		},
+		{
+			name:     "ShouldErrOnMultiValuedRelativeDistinguishedName",
+			memberOf: []string{"cn=admins+uid=1,ou=groups,dc=example,dc=com"},
+			err:      prefix + "error occurred reading the value 'cn=admins+uid=1,ou=groups,dc=example,dc=com' of the attribute 'memberOf': the first relative distinguished name must have a value for the group name attribute 'cn' and nothing else",
+		},
+		{
+			name:     "ShouldErrOnEmptyGroupName",
+			memberOf: []string{"cn=,ou=groups,dc=example,dc=com"},
+			err:      prefix + "error occurred reading the value 'cn=,ou=groups,dc=example,dc=com' of the attribute 'memberOf': the first relative distinguished name must have a value for the group name attribute 'cn' and nothing else",
+		},
+		{
+			name:     "ShouldErrOnBaseWhichIsNotADistinguishedName",
+			baseDN:   "example",
+			memberOf: []string{"cn=admins,ou=groups,dc=example,dc=com"},
+			err:      prefix + "error occurred parsing the groups base distinguished name 'ou=groups,example': DN ended with incomplete type, value pair",
+		},
+	}
+
+	lookups := []struct {
+		name   string
+		groups func(provider *LDAPUserProvider) (groups []string, err error)
+	}{
+		{
+			"GetDetails",
+			func(provider *LDAPUserProvider) (groups []string, err error) {
+				details, err := provider.GetDetails("john")
+				if err != nil {
+					assert.Nil(t, details)
+
+					return nil, err
+				}
+
+				return details.Groups, nil
+			},
+		},
+		{
+			"GetDetailsExtended",
+			func(provider *LDAPUserProvider) (groups []string, err error) {
+				details, err := provider.GetDetailsExtended("john")
+				if err != nil {
+					assert.Nil(t, details)
+
+					return nil, err
+				}
+
+				return details.Groups, nil
+			},
+		},
+	}
+
+	for _, tc := range testCases {
+		for _, lookup := range lookups {
+			t.Run(tc.name+"/"+lookup.name, func(t *testing.T) {
+				ctrl := gomock.NewController(t)
+				defer ctrl.Finish()
+
+				baseDN := tc.baseDN
+				if baseDN == "" {
+					baseDN = "dc=example,dc=com"
+				}
+
+				config := &schema.AuthenticationBackendLDAP{
+					Address:  testLDAPAddress,
+					User:     "cn=admin,dc=example,dc=com",
+					Password: "password",
+					Attributes: schema.AuthenticationBackendLDAPAttributes{
+						Username:    "uid",
+						Mail:        "mail",
+						DisplayName: "displayName",
+						MemberOf:    "memberOf",
+						GroupName:   "cn",
+					},
+					GroupSearchMode:    "attribute",
+					UsersFilter:        "uid={input}",
+					GroupsFilter:       "(member={dn})",
+					AdditionalUsersDN:  "ou=users",
+					AdditionalGroupsDN: "ou=groups",
+					BaseDN:             baseDN,
+				}
+
+				mockDialer := NewMockLDAPClientDialer(ctrl)
+				mockClient := NewMockLDAPClient(ctrl)
+
+				provider := NewLDAPUserProviderWithFactory(config, false, NewStandardLDAPClientFactory(config, nil, mockDialer))
+
+				attributes := []*ldap.EntryAttribute{
+					{Name: "uid", Values: []string{"john"}},
+					{Name: "mail", Values: []string{"test@example.com"}},
+					{Name: "displayName", Values: []string{"John Doe"}},
+				}
+
+				attribute := tc.attribute
+				if attribute == "" {
+					attribute = "memberOf"
+				}
+
+				if tc.memberOf != nil {
+					attributes = append(attributes, &ldap.EntryAttribute{Name: attribute, Values: tc.memberOf})
+				}
+
+				// The only search after the one for the root DSE is the one for the user. The mock fails the test on any other.
+				gomock.InOrder(
+					mockDialer.EXPECT().DialURL("ldap://127.0.0.1:389", gomock.Any()).Return(mockClient, nil),
+					mockClient.EXPECT().SetTimeout(gomock.Eq(time.Second*0)),
+					NewRootDSESearchRequest(mockClient, nil),
+					mockClient.EXPECT().Bind(gomock.Eq("cn=admin,dc=example,dc=com"), gomock.Eq("password")).Return(nil),
+					mockClient.EXPECT().Search(gomock.Any()).Return(&ldap.SearchResult{
+						Entries: []*ldap.Entry{{DN: "uid=john,ou=users,dc=example,dc=com", Attributes: attributes}},
+					}, nil),
+					mockClient.EXPECT().Close(),
+				)
+
+				groups, err := lookup.groups(provider)
+
+				if tc.err != "" {
+					assert.EqualError(t, err, tc.err)
+
+					return
+				}
+
+				assert.NoError(t, err)
+				assert.Equal(t, tc.expected, groups)
+			})
+		}
+	}
+}
+
 func TestShouldReturnErrSearchMemberOf(t *testing.T) {
 	ctrl := gomock.NewController(t)
 	defer ctrl.Finish()

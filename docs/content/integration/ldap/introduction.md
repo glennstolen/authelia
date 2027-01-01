@@ -78,7 +78,7 @@ The following implementations exist:
 
 ### Group Search Modes
 
-There are currently two group search modes that exist.
+There are currently three group search modes that exist.
 
 #### Search Mode: filter
 
@@ -101,6 +101,32 @@ This means:
 3. If the `{memberof:dn}` replacement is used:
    1. The distinguished name _**MUST**_ be searchable by your directory server.
 4. The first relative distinguished name of the distinguished name _**MUST**_ be search
+
+#### Search Mode: attribute
+
+The `attribute` search mode reads the groups from the `memberOf` attribute of the user, which the search for the user
+has already returned, and does not search for groups at all. This is useful with a directory server which has to read
+every member of a group in order to answer a group search, as that takes longer the more members the groups have.
+
+The name of a group is the value of the first relative distinguished name of each `memberOf` value. For example
+`CN=abc,OU=groups,DC=example,DC=com` is the group `abc`.
+
+This means:
+
+1. The [member_of](../../configuration/first-factor/ldap.md#member_of) attribute _**MUST**_ be configured.
+2. The directory server _**MUST**_ return every group of the user in the `memberOf` attribute, and the user Authelia
+   binds as _**MUST**_ be permitted to read it. A user without the attribute has no groups, as Authelia can't tell this
+   apart from a user who is not a member of any group. In particular [Active Directory] does not include the primary
+   group of the user.
+3. Every group _**MUST**_ be directly below the base that you have configured for the groups, which is compared
+   case-insensitive, and the attribute of its first relative distinguished name _**MUST**_ be the
+   [group_name](../../configuration/first-factor/ldap.md#group_name) attribute.
+4. The groups filter is not used, so any other condition in it has no effect.
+
+If a single `memberOf` value does not meet these requirements the lookup of the user fails. It's not skipped, as an
+access control rule which denies the members of that group would otherwise no longer apply to the user. As with any
+other failed lookup the user can't sign in, and a user who is already signed in keeps the groups they had until a lookup
+succeeds.
 
 ### Filter replacements
 

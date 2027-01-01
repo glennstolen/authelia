@@ -1046,7 +1046,7 @@ func (suite *LDAPAuthenticationBackendSuite) TestShouldErrorOnBadSearchMode() {
 	suite.Len(suite.validator.Warnings(), 0)
 	suite.Require().Len(suite.validator.Errors(), 1)
 
-	suite.EqualError(suite.validator.Errors()[0], "authentication_backend: ldap: option 'group_search_mode' must be one of 'filter' or 'memberof' but it's configured as 'memberOF'")
+	suite.EqualError(suite.validator.Errors()[0], "authentication_backend: ldap: option 'group_search_mode' must be one of 'filter', 'memberof', or 'attribute' but it's configured as 'memberOF'")
 }
 
 func (suite *LDAPAuthenticationBackendSuite) TestShouldNoErrorOnPlaceholderSearchMode() {
@@ -1069,6 +1069,27 @@ func (suite *LDAPAuthenticationBackendSuite) TestShouldErrorOnMissingPlaceholder
 	suite.Require().Len(suite.validator.Errors(), 1)
 
 	suite.EqualError(suite.validator.Errors()[0], "authentication_backend: ldap: option 'groups_filter' must contain one of the '{memberof:rdn}' or '{memberof:dn}' placeholders when using a group_search_mode of 'memberof' but they're absent")
+}
+
+func (suite *LDAPAuthenticationBackendSuite) TestShouldNotErrorOnAttributeSearchMode() {
+	suite.config.LDAP.GroupSearchMode = schema.LDAPGroupSearchModeAttribute
+	suite.config.LDAP.Attributes.MemberOf = memberOf
+
+	ValidateAuthenticationBackend(&suite.config, suite.validator)
+
+	suite.Len(suite.validator.Warnings(), 0)
+	suite.Len(suite.validator.Errors(), 0)
+}
+
+func (suite *LDAPAuthenticationBackendSuite) TestShouldErrorOnMissingMemberOfAttributeSearchMode() {
+	suite.config.LDAP.GroupSearchMode = schema.LDAPGroupSearchModeAttribute
+
+	ValidateAuthenticationBackend(&suite.config, suite.validator)
+
+	suite.Len(suite.validator.Warnings(), 0)
+	suite.Require().Len(suite.validator.Errors(), 1)
+
+	suite.EqualError(suite.validator.Errors()[0], "authentication_backend: ldap: attributes: option 'member_of' must be provided when using a group_search_mode of 'attribute' but it's absent")
 }
 
 func (suite *LDAPAuthenticationBackendSuite) TestShouldErrorOnMissingDistinguishedNameDN() {

@@ -555,8 +555,8 @@ identity_validation:
     ##    (&(uniqueMember={dn})(objectClass=groupOfUniqueNames))
     # groups_filter: '(&(member={dn})(objectClass=groupOfNames))'
 
-    ## The group search mode to use. Options are 'filter' or 'memberof'. It's essential to read the docs if you wish to
-    ## use 'memberof'. Also 'filter' is the best choice for most use cases.
+    ## The group search mode to use. Options are 'filter', 'memberof', or 'attribute'. It's essential to read the docs if
+    ## you wish to use 'memberof' or 'attribute'. Also 'filter' is the best choice for most use cases.
     # group_search_mode: 'filter'
 
     ## Follow referrals returned by the server.
@@ -593,7 +593,7 @@ identity_validation:
       # mail: 'mail'
 
       ## The attribute which provides distinguished names of groups an object is a member of.
-      ## Only used for the 'memberof' group search mode.
+      ## Only used for the 'memberof' and 'attribute' group search modes.
       # member_of: 'memberOf'
 
       ## The attribute holding the name of the group.
