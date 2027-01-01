@@ -6,6 +6,7 @@ package handlers
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/url"
@@ -19,6 +20,7 @@ import (
 	"authelia.com/provider/oauth2/token/jwt"
 	"authelia.com/provider/oauth2/x/errorsx"
 
+	"github.com/authelia/authelia/v4/internal/authentication"
 	"github.com/authelia/authelia/v4/internal/middlewares"
 	"github.com/authelia/authelia/v4/internal/oidc"
 )
@@ -121,7 +123,7 @@ func OpenIDConnectUserinfo(ctx *middlewares.AutheliaCtx, rw http.ResponseWriter,
 		requests      map[string]*oidc.ClaimRequest
 		claimsGranted oauthelia2.Arguments
 		requested     time.Time
-		userinfo      bool
+		credentials   bool
 	)
 
 	switch session := requester.GetSession().(type) {
@@ -129,7 +131,7 @@ func OpenIDConnectUserinfo(ctx *middlewares.AutheliaCtx, rw http.ResponseWriter,
 		original = session.IDTokenClaims().ToMap()
 		requests = session.ClaimRequests.GetUserInfoRequests()
 		requested = session.GetRequestedAt()
-		userinfo = !session.ClientCredentials
+		credentials = session.ClientCredentials
 		claimsGranted = session.GrantedClaims
 	default:
 		ctx.GetLogger().Errorf("User Info Request with id '%s' on client with id '%s' failed to handle session with type '%T'", requestID, client.GetID(), session)
@@ -143,11 +145,7 @@ func OpenIDConnectUserinfo(ctx *middlewares.AutheliaCtx, rw http.ResponseWriter,
 
 	var detailer oidc.UserDetailer
 
-	if detailer, err = oidc.UserDetailerFromClaims(ctx, original); err != nil {
-		if userinfo {
-			ctx.GetLogger().WithError(err).Errorf("User Info Request with id '%s' on client with id '%s' error occurred loading user information", requestID, client.GetID())
-		}
-
+	if credentials {
 		if err = client.GetClaimsStrategy().HydrateClientCredentialsUserInfoClaims(ctx, client, original, claims); err != nil {
 			ctx.GetLogger().WithError(err).Errorf("User Info Request with id '%s' on client with id '%s' failed due to an error populating claims for the client credentials flow", requestID, client.GetID())
 
@@ -155,6 +153,18 @@ func OpenIDConnectUserinfo(ctx *middlewares.AutheliaCtx, rw http.ResponseWriter,
 
 			return
 		}
+	} else if detailer, err = oidc.UserDetailerFromClaims(ctx, original); err != nil {
+		ctx.GetLogger().WithError(err).Errorf("User Info Request with id '%s' on client with id '%s' failed due to an error loading user information", requestID, client.GetID())
+
+		// A relying party has to tell a user who no longer has access from one it can't be told about right now, and
+		// neither of them from a user without groups.
+		if errors.Is(err, authentication.ErrUserNotFound) {
+			errorsx.WriteRFC6750Error(rw, oauthelia2.ErrInvalidToken, nil)
+		} else {
+			errorsx.WriteJSONError(rw, r, oauthelia2.ErrServerError.WithDebugf("Error occurred loading user information: %v.", err))
+		}
+
+		return
 	} else if err = client.GetClaimsStrategy().HydrateUserInfoClaims(ctx, ctx.Providers.OpenIDConnect.GetScopeStrategy(ctx), client, requester.GetGrantedScopes(), claimsGranted, requests, detailer, requested, ctx.GetClock().Now(), original, claims); err != nil {
 		ctx.GetLogger().WithError(err).Errorf("User Info Request with id '%s' on client with id '%s' failed due to an error populating claims for the standard flow", requestID, client.GetID())
 
